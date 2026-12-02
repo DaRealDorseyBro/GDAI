@@ -7,8 +7,9 @@ import hashlib
 import json
 from pathlib import Path
 
-from encode_levels import chunk_bounds, make_samples, parse_line, parse_objects
+from encode_levels import build_meta, chunk_bounds, make_samples, parse_line, parse_objects
 from extract_features import parse_header
+from level_settings import palette_header
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "dataset" / "prompted"
@@ -22,6 +23,30 @@ def load_target(record):
     if hashlib.sha256(data).hexdigest() != record["sha256"]:
         raise ValueError(f"Target digest mismatch for {record['level_id']}")
     return data.decode("latin1")
+
+
+def write_briefs(records, out):
+    lines = ["# Classic Demon design briefs", "",
+             "Each brief is paired with the complete level by online ID. The settings below each brief "
+             "come from the level's starting header. [Machine-readable catalog](levels.jsonl)", ""]
+    for tier in ("Easy Demon", "Medium Demon", "Hard Demon", "Insane Demon", "Extreme Demon"):
+        group = sorted((r for r in records if r["difficulty"] == tier),
+                       key=lambda r: r["level_name"].casefold())
+        lines.extend([f"## {tier} ({len(group)})", ""])
+        for r in group:
+            s = r["initial_settings"]
+            values = [f"Ground ID `{s['ground']}`", f"Ground line ID `{s['line']}`",
+                      f"Background ID `{s['bg']}`", f"Starting speed `{s['speed']:g}x` (ID `{s['speed_id']}`)"]
+            for label, key in (("Background", "bgcol"), ("Ground", "groundcol")):
+                if key in s:
+                    color = s[key]
+                    values.append(f"{label} `{color if ':' in color else '#' + color}`")
+            lines.extend([f"**{r['level_name']}** · {r['publisher']} · {r['theme']} · {r['level_id']}", "",
+                          f"{r['prompt']} [Level]({r['level_url']}) · [Gameplay image]({r['evidence']['visual_reference_url']})",
+                          "", " · ".join(values), ""])
+    temp = out / "PROMPTS.md.tmp"
+    temp.write_text("\n".join(lines), encoding="utf8", newline="\n")
+    temp.replace(out / "PROMPTS.md")
 
 
 def build(cap, out):
@@ -42,11 +67,16 @@ def build(cap, out):
                 raise ValueError(f"Expected a classic Demon, got {lid}")
             raw = load_target(r)
             header, objects = parse_objects(raw)
-            if not objects or parse_header(header).get("kA22", "0") not in {"0", "", "false"}:
+            source_header = parse_header(header)
+            if not objects or source_header.get("kA22", "0") not in {"0", "", "false"}:
                 raise ValueError(f"Invalid classic level {lid}")
             # The design brief stays in the same <level> header the repo already uses.
             # Keep reference IDs, names, publishers and URLs out of the model input.
-            meta = {"brief": r["prompt"], "theme": r["theme"], "diff": r["difficulty"], "game_type": "classic", "mode": r["start_mode"].lower()}
+            level_meta = build_meta(header, objects)
+            r["initial_settings"] = {k: v for k, v in level_meta.items() if k not in ("dur", "objs")}
+            r["palette_header"] = palette_header(source_header)
+            meta = {"brief": r["prompt"], "theme": r["theme"], "diff": r["difficulty"],
+                    "game_type": "classic", **level_meta}
             samples = make_samples(objects, meta, max_chunks=cap)
             if samples[0]["chunk"] != 1 or samples[-1]["chunk"] != samples[-1]["n_chunks"]:
                 raise ValueError(f"Missing boundary samples in {lid}")
@@ -72,8 +102,14 @@ def build(cap, out):
             encoded += len(objects)
             available += len(bounds)
             del objects, raw, samples
+    catalog_tmp = out / "levels.jsonl.tmp"
+    with catalog_tmp.open("w", encoding="utf8", newline="\n") as catalog:
+        for record in records:
+            catalog.write(json.dumps(record, ensure_ascii=True, separators=(",", ":")) + "\n")
     for split in handles:
         (out / f"{split}.jsonl.gz.tmp").replace(out / f"{split}.jsonl.gz")
+    catalog_tmp.replace(out / "levels.jsonl")
+    write_briefs(records, out)
     stats = {"levels": dict(counts), "chunks": dict(chunks), "difficulty": dict(tiers),
              "source_object_records": sum(r["object_records"] for r in records),
              "objects_representable_by_repo_encoder": encoded,

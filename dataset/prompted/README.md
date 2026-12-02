@@ -8,8 +8,8 @@ For example, the brief for **B** asks for a Medium Demon inside a beehive, with 
 
 | File | Contents |
 | --- | --- |
-| [PROMPTS.md](PROMPTS.md) | Read all 114 briefs by difficulty. Each entry links to its visual reference. |
-| [levels.jsonl](levels.jsonl) | One row per level. Contains the brief, target path relative to the repository root, SHA-256, publisher, difficulty, theme, source version, split and inspection evidence. |
+| [PROMPTS.md](PROMPTS.md) | Read all 114 briefs by difficulty with their ground, starting speed, background and ground colors, and visual reference. |
+| [levels.jsonl](levels.jsonl) | One row per level. Contains the brief, `initial_settings`, the complete source `palette_header`, target path relative to the repository root, SHA-256, publisher, difficulty, theme, source version, split and inspection evidence. |
 | train.jsonl.gz and val.jsonl.gz | GDAI-compatible prompt/completion examples. Read both as UTF-8 JSON Lines through gzip. |
 | [targets](targets) | Full decoded targets for the 68 additions, compressed individually. Seed rows point to the repository's existing level_data.txt files. |
 | [stats.json](stats.json) | Counts from the verified build, including source objects, encoded objects and objects in the exported completions. |
@@ -42,6 +42,19 @@ python get_prompted_level.py 34085027 -o bee-level.txt
 The export uses the bundled target and checks its hash. Add `--from-source` to retrieve the pinned source. For archive entries the downloader requests just that level's byte range.
 
 The supervised input includes the prose brief in the GDAI `<level>` header, the current `<section>`, prior object context and `<generate>`. The completion contains the current section's object records and its terminator. Level names, IDs and publisher names are metadata columns outside the prompt. The exporter uses the repository's 128-object chunks and up to 24 prior objects of context. Larger levels contribute up to 200 sections spaced across the course, including opening and ending sections. The level catalog always points to the full target.
+
+### Starting settings
+
+Every training and validation prompt includes the same starting settings as its catalog row. For example, Nine Circles starts with `bg=7 | ground=6 | line=0 | speed_id=0 | speed=1.0`. Its background starts at `#640018` and its ground at `#800008`. Speed portals and color or pulse triggers appear as objects later in the level.
+
+| Field | Meaning |
+| --- | --- |
+| `bg`, `ground`, `line` | Background texture ID, ground texture ID and ground line ID as stored in the header. Older headers that omit the ground line use its default ID 0. |
+| `speed_id`, `speed` | Raw starting speed ID and corresponding editor speed setting. IDs 0, 1, 2, 3 and 4 mean normal (1x), slow (0.5x), fast (2x), faster (3x) and fastest (4x). |
+| `bgcol`, `groundcol`, `ground2col`, `linecol`, `objcol`, `line3dcol`, `mgcol`, `mg2col` | Initial colors for explicitly defined background, ground, secondary ground, ground line, objects, 3D line and middleground channels. |
+| `col1` through `col4`, other `colN` | The first four custom colors when defined, plus source channels referenced by any color included in the prompt. |
+
+Color values are six hexadecimal RGB digits, `player:1` or `player:2` for a player-selected color, or `copy:ID` with an optional `:HSV` suffix for a copied channel. The catalog's `palette_header` stores all original channel definitions, including additional custom channels, blending, opacity and copy adjustments. It preserves all three palette formats used in this collection. [Level header and legacy color fields](https://github.com/gd-programming/gd.docs/blob/main/docs/resources/client/level-components/inner-level-string.md) · [Speed enumeration](https://github.com/nekitdev/gd.py/blob/main/gd/enums.py)
 
 ```python
 import gzip

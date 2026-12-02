@@ -15,6 +15,7 @@ import json
 import math
 from collections import Counter
 from pathlib import Path
+from level_settings import SPEEDS
 
 HERE = Path(__file__).resolve().parent
 
@@ -109,7 +110,7 @@ def extract(path):
     segs = raw.split(";")
     header = parse_header(segs[0])
     chans = parse_channels(header.get("kS38", ""))
-    start_speed = {"0": 0.5, "1": 1.0, "2": 2.0, "3": 3.0, "4": 4.0}.get(header.get("kA4", "1"), 1.0)
+    start_speed = SPEEDS.get(header.get("kA4", "0"), 1.0)
 
     ids = Counter()
     xs = []

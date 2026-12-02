@@ -27,14 +27,14 @@ import hashlib
 import json
 from pathlib import Path
 
-from extract_features import SPEED_PORTALS, SPEED_UPS, level_duration, parse_channels, parse_header
+from extract_features import SPEED_PORTALS, level_duration, parse_header
+from level_settings import SPEEDS, encode_prompt_palette, initial_settings
 
 HERE = Path(__file__).resolve().parent
 
 # Editor-only keys: editor layers, editor-disable. Everything else is kept.
 DROP_KEYS = {"20", "61", "102"}
 MODES = ["cube", "ship", "ball", "ufo", "wave", "robot", "spider", "swing"]
-SPEEDS = {"0": 0.5, "1": 1.0, "2": 2.0, "3": 3.0, "4": 4.0}
 END_CHUNK, END_LEVEL = "<end_chunk>", "<end_level>"
 SEP = " | "
 
@@ -93,19 +93,15 @@ def hexcol(rgb):
 def build_meta(header_string, objs, labels=None):
     """Level-level conditioning info, derived from the level itself plus optional labels."""
     h = parse_header(header_string)
-    chans = parse_channels(h.get("kS38", ""))
-    speed = SPEEDS.get(h.get("kA4", "1"), 1.0)
+    settings = initial_settings(h)
     changes = [(o[0], SPEED_PORTALS[o[2]]) for o in objs if o[2] in SPEED_PORTALS]
     max_x = objs[-1][0] if objs else 0
     meta = dict(labels or {})
     meta.update({
         "mode": MODES[int(h.get("kA2", "0"))] if h.get("kA2", "0").isdigit() and int(h.get("kA2", "0")) < 8 else "cube",
-        "speed": speed, "bg": h.get("kA6", "1"), "ground": h.get("kA7", "1"), "line": h.get("kA17", "0"),
-        "dur": round(level_duration(changes, speed, max_x)), "objs": len(objs),
+        **settings,
+        "dur": round(level_duration(changes, settings["speed"], max_x)), "objs": len(objs),
     })
-    for name, cid in (("bgcol", 1000), ("groundcol", 1001), ("linecol", 1002), ("objcol", 1004)):
-        if cid in chans:
-            meta[name] = hexcol(chans[cid]["rgb"])
     return meta
 
 
@@ -125,15 +121,12 @@ def parse_meta_line(line):
 
 def build_header(meta):
     """Minimal level header for a generated level (initial colors for the main channels)."""
-    chans = []
-    for name, cid in (("bgcol", 1000), ("groundcol", 1001), ("linecol", 1002), ("objcol", 1004)):
-        c = meta.get(name)
-        if c and len(c) == 6:
-            r, g, b = (int(c[i:i + 2], 16) for i in (0, 2, 4))
-            chans.append(f"1_{r}_2_{g}_3_{b}_4_-1_6_{cid}_7_1_15_1_18_0_8_1")
-    speed = {v: k for k, v in SPEEDS.items()}.get(float(meta.get("speed", 1.0)), "1")
+    chans = encode_prompt_palette(meta)
+    speed = str(meta.get("speed_id", ""))
+    if speed not in SPEEDS:
+        speed = {v: k for k, v in SPEEDS.items()}.get(float(meta.get("speed", 1.0)), "0")
     mode = str(MODES.index(meta["mode"])) if meta.get("mode") in MODES else "0"
-    return (f"kS38,{'|'.join(chans)},kA13,0,kA15,0,kA16,0,kA14,,kA6,{meta.get('bg', 1)},"
+    return (f"kS38,{chans},kA13,0,kA15,0,kA16,0,kA14,,kA6,{meta.get('bg', 1)},"
             f"kA7,{meta.get('ground', 1)},kA17,{meta.get('line', 0)},kA18,0,kS39,0,kA2,{mode},"
             f"kA3,0,kA8,0,kA4,{speed},kA9,0,kA10,0,kA11,0")
 
