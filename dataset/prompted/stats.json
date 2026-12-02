@@ -1,0 +1,25 @@
+{
+  "levels": {
+    "train": 98,
+    "val": 16
+  },
+  "chunks": {
+    "train": 16949,
+    "val": 2783
+  },
+  "difficulty": {
+    "Easy Demon": 36,
+    "Hard Demon": 23,
+    "Extreme Demon": 26,
+    "Medium Demon": 20,
+    "Insane Demon": 9
+  },
+  "source_object_records": 8539774,
+  "objects_representable_by_repo_encoder": 8526376,
+  "objects_in_completions_verified": 2663834,
+  "available_chunks": 62250,
+  "max_chunks_per_level": 200,
+  "objects_per_chunk": 128,
+  "context_objects": 24,
+  "unique_full_targets_sha256": 114
+}
