@@ -1,0 +1,15 @@
+{
+  "levels": {
+    "train": 45,
+    "val": 1
+  },
+  "chunks": {
+    "train": 7423,
+    "val": 200
+  },
+  "chars": 59708114,
+  "objects": 1033113,
+  "avg_chars_per_sample": 7833,
+  "est_tokens_per_sample": 2611,
+  "avg_chars_per_object": 57.8
+}
