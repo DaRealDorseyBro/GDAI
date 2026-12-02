@@ -49,7 +49,7 @@ def write_briefs(records, out):
     temp.replace(out / "PROMPTS.md")
 
 
-def build(cap, out):
+def build(cap, out, chunk_chars, context_chars, context_objects):
     records = [json.loads(line) for line in (DATA / "levels.jsonl").read_text(encoding="utf8").splitlines()]
     if len(records) != len({r["level_id"] for r in records}) or len(records) != len({r["sha256"] for r in records}):
         raise ValueError("Duplicate level ID or target")
@@ -75,12 +75,15 @@ def build(cap, out):
             level_meta = build_meta(header, objects)
             r["initial_settings"] = {k: v for k, v in level_meta.items() if k not in ("dur", "objs")}
             r["palette_header"] = palette_header(source_header)
+            # dur/objs are left out of the prompt: a user writing a brief can't supply them, and the
+            # <section n/N> line already carries the length the generator is asked to produce.
             meta = {"brief": r["prompt"], "theme": r["theme"], "diff": r["difficulty"],
-                    "game_type": "classic", **level_meta}
-            samples = make_samples(objects, meta, max_chunks=cap)
+                    "game_type": "classic", **r["initial_settings"]}
+            samples = make_samples(objects, meta, max_chunks=cap, context=context_objects,
+                                   max_chunk_chars=chunk_chars, context_chars=context_chars)
             if samples[0]["chunk"] != 1 or samples[-1]["chunk"] != samples[-1]["n_chunks"]:
                 raise ValueError(f"Missing boundary samples in {lid}")
-            bounds = chunk_bounds(objects, 128)
+            bounds = chunk_bounds(objects, 128, max_chars=chunk_chars)
             for sample in samples:
                 start, end = bounds[sample["chunk"] - 1]
                 x = objects[start - 1][0] if start else 0
@@ -114,7 +117,8 @@ def build(cap, out):
              "source_object_records": sum(r["object_records"] for r in records),
              "objects_representable_by_repo_encoder": encoded,
              "objects_in_completions_verified": sampled, "available_chunks": available,
-             "max_chunks_per_level": cap, "objects_per_chunk": 128, "context_objects": 24,
+             "max_chunks_per_level": cap, "max_chunk_chars": chunk_chars, "context_chars": context_chars,
+             "max_context_objects": context_objects,
              "unique_full_targets_sha256": len({r["sha256"] for r in records})}
     (out / "stats.json").write_text(json.dumps(stats, indent=2) + "\n", encoding="utf8")
     print(json.dumps(stats, indent=2))
@@ -124,7 +128,11 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--max-chunks-per-level", type=int, default=200, help="0 includes every chunk; default matches encode_levels.py")
     p.add_argument("--out", type=Path, default=DATA)
+    p.add_argument("--chunk-chars", type=int, default=2200,
+                   help="max encoded characters per chunk; 2200 chars + 600 context keeps samples under ~3.1k Qwen tokens")
+    p.add_argument("--context-chars", type=int, default=600)
+    p.add_argument("--context-objects", type=int, default=64, help="upper bound on context objects")
     args = p.parse_args()
     if args.max_chunks_per_level == 1 or args.max_chunks_per_level < 0:
         p.error("Choose 0 or at least 2 chunks per level")
-    build(args.max_chunks_per_level, args.out)
+    build(args.max_chunks_per_level, args.out, args.chunk_chars, args.context_chars, args.context_objects)

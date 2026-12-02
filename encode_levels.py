@@ -132,8 +132,27 @@ def build_header(meta):
 
 
 # --- chunking -------------------------------------------------------------------
-def chunk_bounds(objs, n, hard=None):
-    """Cut into ~n-object chunks without splitting a column of equal-x objects (up to `hard`)."""
+def chunk_bounds(objs, n, hard=None, max_chars=None):
+    """Cut into chunks.
+
+    Default: ~n objects per chunk, never splitting a column of equal-x objects (up to `hard`).
+    With max_chars: cut so each chunk's encoded text stays within that many characters
+    (objects vary a lot in length, so this bounds the token count; ~0.9 tokens/char with Qwen).
+    A column of equal-x objects may then be split, which is harmless because dx=0 continues it.
+    """
+    if max_chars:
+        out, i, prev_x = [], 0, 0
+        while i < len(objs):
+            j, used = i, 0
+            while j < len(objs):
+                size = len(fmt_obj(objs[j], objs[j - 1][0] if j else 0)) + 1
+                if j > i and used + size > max_chars:
+                    break
+                used += size
+                j += 1
+            out.append((i, j))
+            i = j
+        return out
     hard = hard or 2 * n
     out, i = [], 0
     while i < len(objs):
@@ -153,8 +172,22 @@ def encode_lines(objs, prev_x):
     return lines
 
 
-def make_samples(objs, meta, chunk_objects=128, context=24, max_chunks=0):
-    bounds = chunk_bounds(objs, chunk_objects)
+def context_start(objs, a, context, context_chars=None):
+    """Index of the first context object for a chunk starting at a (<= `context` objects, and
+    <= context_chars characters of encoded text when given)."""
+    s = max(0, a - context)
+    if context_chars:
+        used = 0
+        for k in range(a - 1, s - 1, -1):
+            used += len(fmt_obj(objs[k], objs[k - 1][0] if k else 0)) + 1
+            if used > context_chars:
+                return k + 1
+    return s
+
+
+def make_samples(objs, meta, chunk_objects=128, context=24, max_chunks=0, max_chunk_chars=None,
+                 context_chars=None):
+    bounds = chunk_bounds(objs, chunk_objects, max_chars=max_chunk_chars)
     n = len(bounds)
     pick = range(n)
     if max_chunks and n > max_chunks:  # evenly spaced subset; context still comes from the true predecessor
@@ -164,7 +197,7 @@ def make_samples(objs, meta, chunk_objects=128, context=24, max_chunks=0):
     for ci in pick:
         a, b = bounds[ci]
         prev_x = objs[a - 1][0] if a else 0
-        ctx = objs[max(0, a - context):a]
+        ctx = objs[context_start(objs, a, context, context_chars):a]
         ctx_lines = encode_lines(ctx, ctx[0][0] if ctx else 0)
         prompt = "\n".join([head, f"<section> {ci + 1}/{n} x={objs[a][0]}", "<context>", *ctx_lines, "<generate>"])
         end = END_LEVEL if ci == n - 1 else END_CHUNK
@@ -225,6 +258,8 @@ def main():
     ap.add_argument("--out", default=str(HERE / "dataset"))
     ap.add_argument("--chunk-objects", type=int, default=128)
     ap.add_argument("--context", type=int, default=24)
+    ap.add_argument("--max-chunk-chars", type=int, default=0, help="cut chunks by encoded size instead of object count")
+    ap.add_argument("--context-chars", type=int, default=0, help="cap context text at this many characters")
     ap.add_argument("--max-chunks-per-level", type=int, default=200, help="0 = no cap")
     ap.add_argument("--val-frac", type=float, default=0.1)
     ap.add_argument("--selftest", action="store_true", help="verify encode->decode round-trips on every level")
@@ -243,11 +278,13 @@ def main():
         if not objs:
             continue
         meta = build_meta(header, objs, labels)
-        samples = make_samples(objs, meta, a.chunk_objects, a.context, a.max_chunks_per_level)
+        samples = make_samples(objs, meta, a.chunk_objects, a.context, a.max_chunks_per_level,
+                               a.max_chunk_chars or None, a.context_chars or None)
 
         if a.selftest:
             # full-level round-trip: all chunks (uncapped) decode back to the same objects
-            full = make_samples(objs, meta, a.chunk_objects, a.context, 0)
+            full = make_samples(objs, meta, a.chunk_objects, a.context, 0, a.max_chunk_chars or None,
+                                a.context_chars or None)
             lvl, bad = decode_chunks([s["completion"] for s in full], meta, header)
             _, back = parse_objects(lvl)
             if bad or back != objs:

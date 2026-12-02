@@ -41,7 +41,7 @@ python get_prompted_level.py 34085027 -o bee-level.txt
 
 The export uses the bundled target and checks its hash. Add `--from-source` to retrieve the pinned source. For archive entries the downloader requests just that level's byte range.
 
-The supervised input includes the prose brief in the GDAI `<level>` header, the current `<section>`, prior object context and `<generate>`. The completion contains the current section's object records and its terminator. Level names, IDs and publisher names are metadata columns outside the prompt. The exporter uses the repository's 128-object chunks and up to 24 prior objects of context. Larger levels contribute up to 200 sections spaced across the course, including opening and ending sections. The level catalog always points to the full target.
+The supervised input includes the prose brief in the GDAI `<level>` header, the current `<section>`, prior object context and `<generate>`. The completion contains the current section's object records and its terminator. Level names, IDs and publisher names are metadata columns outside the prompt. Sections are cut by encoded size, not object count: each completion holds at most 2,200 characters of object lines and the context holds at most 600 (up to 64 prior objects). Object lines range from a few to 100+ tokens, so an object-count cut gave samples between 2k and 20k tokens; the size cut keeps every sample under about 3.1k Qwen2.5 tokens (measured, median about 2.9k). Larger levels contribute up to 200 sections spaced across the course, including opening and ending sections. The level catalog always points to the full target.
 
 ### Starting settings
 
@@ -74,7 +74,7 @@ To rebuild every section without the per-level sampling cap, run the following f
 python build_prompt_dataset.py --max-chunks-per-level 0 --out dataset/prompted_full
 ```
 
-The native GDAI encoder rounds coordinates, drops editor-only properties and skips records its line format cannot represent. The bundled full targets preserve the original bytes and complete level headers. Chunk lengths are expressed in objects. Token lengths depend on the chosen base model and tokenizer.
+The native GDAI encoder rounds coordinates, drops editor-only properties and skips records its line format cannot represent. The bundled full targets preserve the original bytes and complete level headers. Chunk lengths are expressed in characters (`--chunk-chars`, `--context-chars`); the token figures above are for the Qwen2.5 tokenizer, which splits every digit, and will differ for other tokenizers. The prompt header carries the brief and starting settings but not the level's duration or object count, which a user writing a brief cannot supply; the `<section n/N>` line carries the length.
 
 ## Sources
 

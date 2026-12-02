@@ -4,8 +4,8 @@
     "val": 16
   },
   "chunks": {
-    "train": 16949,
-    "val": 2783
+    "train": 17522,
+    "val": 2986
   },
   "difficulty": {
     "Easy Demon": 36,
@@ -16,10 +16,11 @@
   },
   "source_object_records": 8539774,
   "objects_representable_by_repo_encoder": 8526376,
-  "objects_in_completions_verified": 2663834,
-  "available_chunks": 62250,
+  "objects_in_completions_verified": 1129195,
+  "available_chunks": 262483,
   "max_chunks_per_level": 200,
-  "objects_per_chunk": 128,
-  "context_objects": 24,
+  "max_chunk_chars": 2200,
+  "context_chars": 600,
+  "max_context_objects": 64,
   "unique_full_targets_sha256": 114
 }
